@@ -9,11 +9,28 @@ import { useClients } from './useClients.js'
 import { globalStyles } from './components/ui.jsx'
 import { Portal } from './portal/Portal.jsx'
 
+// A link like /?sermon=<id> (Cues tasks link here) opens that sermon directly.
+function sermonFromLink() {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const id = params.get('sermon')
+    if (!id) return null
+    params.delete('sermon')
+    const rest = params.toString()
+    window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash)
+    return id
+  } catch {
+    return null
+  }
+}
+// Read once when the app loads (not in a state initializer, which StrictMode runs twice).
+const LINKED_SERMON_ID = sermonFromLink()
+
 export default function App({ account }) {
   const { clients, addClient } = useClients()
-  const [page, setPage] = useState('dashboard')
+  const [page, setPage] = useState(LINKED_SERMON_ID ? 'sermon-detail' : 'dashboard')
   const [currentClientId, setCurrentClientId] = useState(null)
-  const [currentSermonId, setCurrentSermonId] = useState(null)
+  const [currentSermonId, setCurrentSermonId] = useState(LINKED_SERMON_ID)
   const [prevPage, setPrevPage] = useState(null)
   const [submitOpen, setSubmitOpen] = useState(false)
   const [addClientOpen, setAddClientOpen] = useState(false)
