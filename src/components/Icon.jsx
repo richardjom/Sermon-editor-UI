@@ -45,6 +45,19 @@ export function Icon({ name, size = 16, color = 'currentColor', strokeWidth = 1.
           <path d="M5 21h14" />
         </svg>
       )
+    case 'send':
+      return (
+        <svg {...common}>
+          <path d="M21 3L10 14" />
+          <path d="M21 3l-7 18-4-7-7-4 18-7z" />
+        </svg>
+      )
+    case 'check':
+      return (
+        <svg {...common}>
+          <path d="M5 12.5l4.5 4.5L19 7" />
+        </svg>
+      )
     case 'share':
       return (
         <svg {...common}>
