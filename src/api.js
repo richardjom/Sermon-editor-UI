@@ -148,6 +148,19 @@ export async function regenerateCaption(clipId) {
   return res.json() // { clip_id, suggested_caption }
 }
 
+// Send a finished (rendered) clip to Cues: it lands on the church's weekly
+// "Sermon clip" task there. Waits while Cues copies the video in. Throws
+// with the backend's message (e.g. "Render the clip first.").
+export async function sendClipToCues(clipId) {
+  const res = await apiFetch(`${BASE}/clip/${clipId}/send-to-cues`, { method: 'POST' })
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`
+    try { msg = (await res.json()).detail || msg } catch {}
+    throw new Error(msg)
+  }
+  return res.json() // { clip_id, cues: {url, version, sent_at, stale}, task_name, due, board }
+}
+
 // Create a custom clip on an existing sermon at a user-supplied
 // time range. The backend snaps start/end to the nearest word
 // boundaries when the sermon has word_transcript_json. Set

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { Spinner, EmptyState } from '../components/ui.jsx'
 import { CaptionEditor } from '../components/CaptionEditor.jsx'
-import { getSermon, reprocessSermon, renderClip, regenerateCaption, createCustomClip, renderAllClips, updateRenderOptions, updateDeadline, markDelivered, unmarkDelivered, deleteSermon, transcriptPdfUrl, clipsPdfUrl, downloadApiFile } from '../api.js'
+import { getSermon, reprocessSermon, renderClip, regenerateCaption, sendClipToCues, createCustomClip, renderAllClips, updateRenderOptions, updateDeadline, markDelivered, unmarkDelivered, deleteSermon, transcriptPdfUrl, clipsPdfUrl, downloadApiFile } from '../api.js'
 
 // Mirrors the backend's _safe_filename. The API is cross-origin and doesn't
 // expose Content-Disposition, so the download helper can't read the name.
@@ -1701,6 +1701,26 @@ function ClipRow({ clip, sermon, sermonTitle, expanded, onToggle, onSelect, onPl
   const [regenLoading, setRegenLoading] = useState(false)
   const [regenErr, setRegenErr] = useState('')
   const displayCaption = captionOverride ?? clip.suggested_caption
+  // Send to Cues. `justSent` covers the gap until the next sermon refresh;
+  // it only counts for the render it was sent with.
+  const [sending, setSending] = useState(false)
+  const [sendErr, setSendErr] = useState('')
+  const [justSent, setJustSent] = useState(null)
+  const sent = justSent && justSent.forUrl === clip.rendered_video_url ? justSent : clip.cues
+  const cuesOn = !!sermon?.cues_enabled
+
+  async function sendToCues() {
+    if (sending) return
+    setSending(true); setSendErr('')
+    try {
+      const res = await sendClipToCues(clip.id)
+      setJustSent({ ...res.cues, stale: false, forUrl: clip.rendered_video_url })
+    } catch (e) {
+      setSendErr(e.message || 'Could not send to Cues. Try again.')
+    } finally {
+      setSending(false)
+    }
+  }
 
   async function regenCaption() {
     setRegenLoading(true); setRegenErr('')
@@ -1772,6 +1792,19 @@ function ClipRow({ clip, sermon, sermonTitle, expanded, onToggle, onSelect, onPl
               {clip.durSec}s
             </span>
             <span style={{ flex: 1 }} />
+            {sent && (
+              <span
+                title={sent.stale ? 'Re-rendered since it went to Cues' : 'Sent to Cues'}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                  fontSize: 10.5, fontFamily: FONTS.sans, fontWeight: 600,
+                  color: sent.stale ? colors.dim : colors.ink,
+                }}
+              >
+                <Icon name="check" size={11} color={sent.stale ? colors.dim : colors.ink} />
+                {sent.stale ? 'Cues · old' : 'In Cues'}
+              </span>
+            )}
             <ScoreBadge accent={accent} score={clip.score} />
           </div>
           <div style={{
@@ -1968,7 +2001,27 @@ function ClipRow({ clip, sermon, sermonTitle, expanded, onToggle, onSelect, onPl
               onClick={() => copy(displayCaption, 'caption')}
               disabled={!displayCaption}
             />
-            <Action icon="share" label="Share" disabled title="Coming soon" />
+            {sent && !sent.stale ? (
+              <Action
+                icon="check"
+                label={`In Cues${sent.version > 1 ? ` · v${sent.version}` : ''}`}
+                onClick={() => window.open(sent.url, '_blank', 'noopener')}
+                title="Open the Sermon clip task in Cues"
+              />
+            ) : (
+              <Action
+                icon="send"
+                label={sending ? 'Sending…' : sent?.stale ? 'Send new version' : 'Send to Cues'}
+                onClick={sendToCues}
+                disabled={sending || rendering || !clip.rendered_video_url || !cuesOn}
+                title={
+                  !cuesOn ? "Cues isn't connected yet"
+                  : !clip.rendered_video_url ? 'Render the clip first. Only finished clips go to Cues.'
+                  : sent?.stale ? 'Re-rendered since you sent it. Send this version to the same Cues task.'
+                  : "Put this clip on the church's weekly Sermon clip task in Cues"
+                }
+              />
+            )}
             <Action
               icon="archive"
               label={clip.archived ? 'Unarchive' : 'Archive'}
@@ -1983,6 +2036,11 @@ function ClipRow({ clip, sermon, sermonTitle, expanded, onToggle, onSelect, onPl
               disabled={!clip.rendered_video_url}
             />
           </div>
+          {sendErr && (
+            <div style={{ fontSize: 11, color: colors.high, marginTop: 6, fontFamily: FONTS.sans }}>
+              {sendErr}
+            </div>
+          )}
         </div>
       )}
 
@@ -2608,6 +2666,7 @@ function decorateClip(c, clipFlags, renderOptions) {
     formats,
     rendered_video_url: c.rendered_video_url,
     render_error: c.render_error,
+    cues: c.cues || null,
     start_timestamp: c.start_timestamp,
     end_timestamp: c.end_timestamp,
     fav: !!flags.fav,
